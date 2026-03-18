@@ -1,0 +1,1416 @@
+╔══════════════════════════════════════════════════════════════════════════════╗
+║     COVID-XRAYNET — LOCAL PROTOTYPE BUILD PROMPT                            ║
+║     Runs entirely on your laptop. No cloud. No GPU. No Docker needed.       ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+You are a senior developer. Build a working LOCAL PROTOTYPE of the COVID-XRayNet
+system — an AI-powered COVID-19 chest X-ray screening app with patient profiles,
+risk scoring, doctor allocation, and appointment booking.
+
+This is a PROTOTYPE. The goal is a fully working demo that runs on any laptop
+with Python and Node installed. Prioritize speed of setup and working features
+over production patterns. No Docker. No cloud. No real ML model needed.
+
+Read everything before writing code. Build in the order given at the end.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 1 — PROTOTYPE CONSTRAINTS (WHAT WE SIMPLIFY)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+USE THESE SIMPLIFICATIONS (do not deviate):
+
+DATABASE     → SQLite (single file: prototype.db). No PostgreSQL needed.
+ML MODEL     → MockModel only. Simulates inference using image pixel statistics.
+               No TensorFlow, no Keras, no GPU required.
+GRAD-CAM     → Generate a fake heatmap by drawing colored ellipses over the
+               center-lower region of the image (where lungs appear in X-rays).
+               Use Pillow only. No OpenCV required.
+AUTH         → Simple JWT with python-jose. Sessions stored in SQLite.
+FILE STORAGE → Local folder: ./uploads/  (relative to backend directory)
+EMAIL/SMS    → Print to terminal console only. No Twilio. No SMTP.
+TASK QUEUE   → No Celery. All inference runs synchronously in the request.
+CACHE        → No Redis. Use Python dict as in-memory cache for scan results.
+MAPS/GEO     → Simple straight-line distance using hardcoded city coordinates
+               (a dict of city → lat/lng). No external API calls.
+MIGRATIONS   → Auto-create all tables on startup using SQLAlchemy create_all().
+               No Alembic needed.
+PDF REPORTS  → Simple HTML page that the browser can print to PDF.
+               No ReportLab needed.
+
+WHAT MUST STILL FULLY WORK:
+  ✓ Patient registration with complete medical profile
+  ✓ Multi-step registration form
+  ✓ X-ray image upload and processing
+  ✓ Mock COVID-19 classification with probability score
+  ✓ Mock Grad-CAM heatmap generation and overlay
+  ✓ Risk score computation (real formula, real logic)
+  ✓ Doctor allocation algorithm (real logic)
+  ✓ Appointment booking and display
+  ✓ Doctor dashboard with patient records pre-populated
+  ✓ Admin dashboard with charts and stats
+  ✓ All 4 user roles: Patient, Doctor, Radiologist, Admin
+  ✓ Console notification output (SMS/email content printed)
+  ✓ Seed data so it works immediately after setup
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 2 — TECH STACK (KEEP IT SIMPLE)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+BACKEND
+  Language         : Python 3.10+
+  Framework        : FastAPI
+  Database         : SQLite via SQLAlchemy (sync, not async)
+  Auth             : python-jose (JWT) + passlib[bcrypt]
+  Image Processing : Pillow (PIL) only — no OpenCV
+  Mock ML          : NumPy + Pillow (pixel stats for fake classification)
+  File uploads     : Python stdlib (shutil, pathlib)
+  Server           : Uvicorn
+  Env vars         : python-dotenv
+
+  requirements.txt (pin these exact versions):
+    fastapi==0.111.0
+    uvicorn==0.29.0
+    sqlalchemy==2.0.30
+    python-jose[cryptography]==3.3.0
+    passlib[bcrypt]==1.7.4
+    python-multipart==0.0.9
+    pillow==10.3.0
+    numpy==1.26.4
+    python-dotenv==1.0.1
+    pydantic==2.7.1
+    pydantic-settings==2.2.1
+
+FRONTEND
+  Framework        : React 18 + JavaScript (NOT TypeScript — faster to prototype)
+  Build Tool       : Vite
+  Styling          : Tailwind CSS (via CDN in index.html, no build step needed)
+                     OR plain CSS with CSS variables if Tailwind CDN causes issues
+  Charts           : Chart.js via CDN (no npm install needed)
+  HTTP Client      : fetch() native API (no Axios)
+  State            : React useState + useContext (no Zustand)
+  Routing          : React Router v6
+  No UI library    : Build components from scratch with Tailwind classes
+
+  package.json dependencies (minimal):
+    react, react-dom, react-router-dom, vite, @vitejs/plugin-react
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 3 — PROJECT STRUCTURE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+covid-xraynet-prototype/
+│
+├── backend/
+│   ├── main.py              # FastAPI app + all routers registered + startup
+│   ├── database.py          # SQLite engine, SessionLocal, Base, create_all()
+│   ├── models.py            # ALL SQLAlchemy models in one file
+│   ├── schemas.py           # ALL Pydantic schemas in one file
+│   ├── auth.py              # JWT creation, verification, password hashing
+│   ├── dependencies.py      # get_db(), get_current_user()
+│   │
+│   ├── routers/
+│   │   ├── auth_router.py
+│   │   ├── patient_router.py
+│   │   ├── scan_router.py
+│   │   ├── appointment_router.py
+│   │   ├── doctor_router.py
+│   │   └── admin_router.py
+│   │
+│   ├── services/
+│   │   ├── mock_ml.py       # MockCOVIDModel + fake heatmap generation
+│   │   ├── risk_engine.py   # Risk score + urgency tier computation
+│   │   ├── allocator.py     # Doctor allocation algorithm
+│   │   └── notifier.py      # Print SMS/email to console
+│   │
+│   ├── uploads/             # Created automatically on startup
+│   │   ├── xrays/
+│   │   ├── heatmaps/
+│   │   └── records/
+│   │
+│   ├── seed.py              # Populate database with demo data
+│   ├── prototype.db         # SQLite file (auto-created)
+│   ├── .env                 # Environment variables
+│   └── requirements.txt
+│
+├── frontend/
+│   ├── index.html
+│   ├── vite.config.js
+│   ├── package.json
+│   └── src/
+│       ├── main.jsx
+│       ├── App.jsx          # Router setup + AuthContext
+│       ├── api.js           # All fetch() calls in one file
+│       │
+│       ├── pages/
+│       │   ├── Login.jsx
+│       │   ├── Register.jsx
+│       │   ├── patient/
+│       │   │   ├── PatientDashboard.jsx
+│       │   │   ├── ProfileSetup.jsx      # Multi-step form
+│       │   │   ├── SubmitScan.jsx
+│       │   │   ├── ScanResult.jsx
+│       │   │   └── MyAppointments.jsx
+│       │   ├── doctor/
+│       │   │   ├── DoctorDashboard.jsx
+│       │   │   └── PatientConsult.jsx
+│       │   ├── admin/
+│       │   │   └── AdminDashboard.jsx
+│       │   └── radiologist/
+│       │       └── ReviewQueue.jsx
+│       │
+│       └── components/
+│           ├── Navbar.jsx
+│           ├── ProtectedRoute.jsx
+│           ├── HeatmapViewer.jsx    # Canvas overlay component
+│           ├── StepForm.jsx         # Reusable multi-step wrapper
+│           └── charts/
+│               ├── TrendLine.jsx    # Chart.js wrapper
+│               └── DonutChart.jsx
+│
+├── start.sh       # One script to start both backend and frontend
+├── start.bat      # Windows version of the same script
+└── README.md
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 4 — DATABASE MODELS (ALL IN models.py)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+All models in a single models.py file. Use String(36) for IDs with Python
+uuid.uuid4() as the default. Use DateTime with datetime.utcnow as default.
+
+class User:
+  id, email (unique), password_hash, role (patient/doctor/radiologist/admin),
+  is_active (bool, default True), created_at
+
+class Patient:
+  id, user_id (FK→User, unique), full_name, date_of_birth (Date),
+  sex (male/female/other), blood_group (A+/A-/B+/B-/AB+/AB-/O+/O-),
+  phone, city, state,
+  vaccination_status (unvaccinated/partial/fully_vaccinated/boosted),
+  vaccine_type, previous_covid (bool), previous_covid_date,
+  current_medications (Text), emergency_contact, profile_complete (bool)
+
+class PatientCondition:
+  id, patient_id (FK→Patient), condition_name, severity, diagnosed_date, notes
+
+class Clinic:
+  id, name, address, city, state, latitude (Float), longitude (Float),
+  phone, is_active (bool)
+
+class Doctor:
+  id, user_id (FK→User, unique), full_name,
+  specialization (pulmonology/infectious_disease/general_physician/
+                  emergency_medicine/internal_medicine/radiology),
+  clinic_id (FK→Clinic), phone, available (bool, default True),
+  max_daily_appointments (Integer, default 20)
+
+class DoctorSchedule:
+  id, doctor_id (FK→Doctor), day_of_week (Integer 0-6),
+  start_time (String e.g. "09:00"), end_time (String e.g. "17:00"),
+  slot_duration_minutes (Integer, default 30), is_active (bool)
+
+class Scan:
+  id, patient_id (FK→Patient),
+  original_image_path, heatmap_image_path,
+  covid_probability (Float), normal_probability (Float),
+  prediction_label (covid_positive/normal),
+  confidence_score (Float), risk_score (Float),
+  urgency_tier (critical/urgent/routine),
+  spo2_at_scan (Float, nullable), symptom_onset_days (Integer, nullable),
+  model_version (String, default "mock_v1"),
+  status (processing/completed/failed, default processing),
+  radiologist_reviewed (bool, default False),
+  radiologist_notes (Text, nullable),
+  created_at
+
+class Appointment:
+  id, scan_id (FK→Scan), patient_id (FK→Patient),
+  doctor_id (FK→Doctor), clinic_id (FK→Clinic),
+  scheduled_at (DateTime), duration_minutes (Integer, default 30),
+  urgency_tier, status (scheduled/confirmed/completed/cancelled/no_show),
+  allocation_reason (Text), distance_km (Float),
+  created_at
+
+class ConsultationNote:
+  id, appointment_id (FK→Appointment, unique), doctor_id (FK→Doctor),
+  chief_complaint (Text), clinical_findings (Text),
+  diagnosis (Text), treatment_plan (Text),
+  follow_up_date (Date, nullable), additional_tests (Text),
+  created_at, updated_at
+
+class MedicalRecord:
+  id, patient_id (FK→Patient), file_path, file_name, file_type,
+  record_type (xray/lab_report/discharge_summary/prescription/other),
+  description (Text), record_date (Date, nullable), uploaded_at
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 5 — MOCK ML SERVICE (THE CORE SIMPLIFICATION)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Implement backend/services/mock_ml.py with this exact logic:
+
+class MockCOVIDModel:
+
+  def predict(self, image_path: str) -> dict:
+    """
+    Simulates COVID-19 classification based on image brightness.
+    Darker X-rays (more opacities) → higher COVID probability.
+    Returns realistic-looking output.
+    """
+    from PIL import Image
+    import numpy as np
+
+    img = Image.open(image_path).convert('L')  # grayscale
+    img_resized = img.resize((224, 224))
+    arr = np.array(img_resized, dtype=np.float32) / 255.0
+
+    # Lower mean brightness → more lung opacity → higher COVID probability
+    mean_brightness = float(np.mean(arr))
+    
+    # Map brightness 0.3-0.7 to COVID probability 0.9-0.1
+    # Images darker than 0.3 → very high probability
+    # Images brighter than 0.7 → very low probability
+    raw_prob = max(0.05, min(0.97, 1.0 - (mean_brightness - 0.2) * 1.5))
+    
+    # Add small random variation to make it look realistic
+    import random
+    variation = random.uniform(-0.05, 0.05)
+    covid_prob = max(0.03, min(0.97, raw_prob + variation))
+    normal_prob = 1.0 - covid_prob
+
+    label = "covid_positive" if covid_prob >= 0.5 else "normal"
+    confidence = covid_prob if label == "covid_positive" else normal_prob
+
+    return {
+      "covid_probability": round(covid_prob, 4),
+      "normal_probability": round(normal_prob, 4),
+      "prediction_label": label,
+      "confidence_score": round(confidence, 4),
+      "model_version": "mock_v1"
+    }
+
+  def generate_heatmap(self, image_path: str, output_path: str,
+                       covid_probability: float) -> str:
+    """
+    Generates a fake but visually convincing Grad-CAM style heatmap.
+    Draws colored ellipses over the lung region of the X-ray.
+    Higher COVID probability → more red/orange. Lower → more yellow/green.
+    """
+    from PIL import Image, ImageDraw, ImageFilter
+    import colorsys
+
+    # Load original and resize
+    original = Image.open(image_path).convert('RGB')
+    w, h = original.size
+
+    # Create heatmap layer
+    heatmap = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(heatmap)
+
+    # Lung region: approximately center-lower portion of chest X-ray
+    cx, cy = w // 2, int(h * 0.55)
+
+    # Draw concentric ellipses fading outward
+    # High probability: red center, orange/yellow edges
+    # Low probability: yellow center, green/teal edges
+    zones = [
+      (0.15, covid_probability),           # innermost — hottest
+      (0.28, covid_probability * 0.75),
+      (0.42, covid_probability * 0.50),
+      (0.56, covid_probability * 0.25),    # outermost — coolest
+    ]
+
+    for (radius_ratio, intensity) in reversed(zones):
+      rx = int(w * radius_ratio * 0.9)
+      ry = int(h * radius_ratio * 0.55)
+
+      # Map intensity to color: 0→green(120°), 0.5→yellow(60°), 1→red(0°)
+      hue = (1.0 - intensity) * 0.35  # 0.35=green, 0=red in HSV
+      r, g, b = colorsys.hsv_to_rgb(hue, 1.0, 1.0)
+      alpha = int(180 * intensity + 40)  # more opaque where hotter
+
+      color = (int(r*255), int(g*255), int(b*255), alpha)
+      bbox = [cx-rx, cy-ry, cx+rx, cy+ry]
+      draw.ellipse(bbox, fill=color)
+
+    # Also draw a smaller secondary zone on right lung
+    cx2 = int(w * 0.62)
+    for (radius_ratio, intensity) in reversed(zones):
+      rx = int(w * radius_ratio * 0.45)
+      ry = int(h * radius_ratio * 0.45)
+      hue = (1.0 - intensity * 0.85) * 0.35
+      r, g, b = colorsys.hsv_to_rgb(hue, 1.0, 1.0)
+      alpha = int(160 * intensity + 20)
+      color = (int(r*255), int(g*255), int(b*255), alpha)
+      bbox = [cx2-rx, cy-ry, cx2+rx, cy+ry]
+      draw.ellipse(bbox, fill=color)
+
+    # Blur the heatmap so it looks smooth
+    heatmap = heatmap.filter(ImageFilter.GaussianBlur(radius=w//20))
+
+    # Blend: 50% heatmap over original
+    blended = original.copy().convert('RGBA')
+    blended = Image.alpha_composite(blended, heatmap)
+    blended = blended.convert('RGB')
+    blended.save(output_path, 'JPEG', quality=90)
+
+    return output_path
+
+
+# Module-level singleton
+model = MockCOVIDModel()
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 6 — RISK ENGINE (IDENTICAL TO PRODUCTION)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Implement backend/services/risk_engine.py with real logic (not mocked):
+
+def compute_risk_score(covid_probability, age, conditions, spo2=None):
+  from datetime import date
+
+  # Age factor
+  if age > 60:   age_factor = 1.0
+  elif age > 40: age_factor = 0.6
+  else:          age_factor = 0.2
+
+  # Comorbidity factor (count of conditions patient has)
+  n = len(conditions) if conditions else 0
+  if n == 0:   comorbidity_factor = 0.0
+  elif n == 1: comorbidity_factor = 0.5
+  else:        comorbidity_factor = 1.0
+
+  # SpO2 factor
+  if spo2 is None:
+    spo2_factor = 0.2
+  elif spo2 < 92:
+    spo2_factor = 1.0
+  elif spo2 < 95:
+    spo2_factor = 0.5
+  else:
+    spo2_factor = 0.0
+
+  risk_score = (
+    covid_probability * 0.50 +
+    age_factor        * 0.15 +
+    comorbidity_factor* 0.20 +
+    spo2_factor       * 0.15
+  )
+
+  risk_score = round(min(1.0, max(0.0, risk_score)), 4)
+
+  if risk_score > 0.75:   urgency = "critical"
+  elif risk_score > 0.50: urgency = "urgent"
+  else:                   urgency = "routine"
+
+  return {
+    "risk_score": risk_score,
+    "urgency_tier": urgency,
+    "factors": {
+      "covid_contribution":       round(covid_probability * 0.50, 4),
+      "age_contribution":         round(age_factor * 0.15, 4),
+      "comorbidity_contribution": round(comorbidity_factor * 0.20, 4),
+      "spo2_contribution":        round(spo2_factor * 0.15, 4),
+    }
+  }
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 7 — DOCTOR ALLOCATOR
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Implement backend/services/allocator.py:
+
+CITY_COORDINATES dict (hardcoded, covers major Indian cities for the demo):
+  "Mumbai": (19.0760, 72.8777),
+  "Delhi": (28.7041, 77.1025),
+  "Bangalore": (12.9716, 77.5946),
+  "Pune": (18.5204, 73.8567),
+  "Chennai": (13.0827, 80.2707),
+  "Hyderabad": (17.3850, 78.4867),
+  "Kolkata": (22.5726, 88.3639),
+  "Ahmedabad": (23.0225, 72.5714),
+  "Baquba": (33.7450, 44.6581),
+  "Baghdad": (33.3152, 44.3661),
+  # Add 10 more major cities
+
+def haversine_km(lat1, lon1, lat2, lon2) -> float:
+  # Standard haversine formula
+  # Returns distance in kilometers
+
+def get_specialty_for_case(prediction_label, urgency_tier) -> list[str]:
+  if prediction_label == "covid_positive":
+    if urgency_tier in ("critical", "urgent"):
+      return ["pulmonology", "infectious_disease"]
+    else:
+      return ["general_physician", "internal_medicine", "pulmonology"]
+  else:
+    return ["general_physician", "internal_medicine"]
+
+def find_next_available_slot(doctor, urgency_tier, db) -> datetime or None:
+  """
+  Finds the next appointment slot for a doctor within the urgency window.
+  urgency_tier critical → search today only (next 12 hours)
+  urgency_tier urgent   → search next 48 hours
+  urgency_tier routine  → search next 7 days
+  
+  Uses doctor's DoctorSchedule to know working hours.
+  Checks existing Appointments to avoid double-booking.
+  Returns a datetime slot or None if nothing available.
+  """
+
+def allocate_doctor(patient_city, prediction_label,
+                    urgency_tier, db) -> dict:
+  """
+  Main allocation function. Returns:
+  {
+    doctor_id, doctor_name, clinic_id, clinic_name, clinic_address,
+    scheduled_at, distance_km, allocation_reason
+  }
+  
+  If no slot found anywhere: returns fallback with first available doctor
+  + appointment 24 hours from now, reason = "fallback_auto_assigned"
+  """
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 8 — API ENDPOINTS (ALL IN ROUTERS/)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+All endpoints at /api/v1 prefix. Same logic as production but simpler error
+handling — just raise HTTPException directly, no custom error codes.
+
+── auth_router.py ────────────────────────────────────────────────────────────
+POST /auth/register   → create user + role-specific profile skeleton
+POST /auth/login      → return {access_token, token_type, user}
+GET  /auth/me         → return current user info (requires Bearer token)
+
+── patient_router.py ─────────────────────────────────────────────────────────
+POST /patients/profile                  → create/update full profile
+GET  /patients/profile                  → get own profile (patient)
+POST /patients/profile/conditions       → add condition
+DELETE /patients/profile/conditions/{id}→ remove condition
+GET  /patients/{id}/full                → full profile for doctors/admin
+
+POST /records/upload                    → upload medical record file
+GET  /records/mine                      → own records list
+GET  /records/patient/{id}              → patient records (doctor/admin)
+
+── scan_router.py ────────────────────────────────────────────────────────────
+POST /scans/submit
+  - Validate: patient profile must be complete
+  - Save uploaded image to uploads/xrays/{uuid}.jpg
+  - Run MockCOVIDModel.predict()
+  - Generate heatmap → save to uploads/heatmaps/{uuid}_heatmap.jpg
+  - Compute risk score
+  - Run allocator.allocate_doctor()
+  - Create Scan record + Appointment record in DB
+  - Call notifier (prints to console)
+  - Return complete result immediately (synchronous)
+
+GET  /scans/{id}/result         → full result with appointment
+GET  /scans/mine                → patient scan history (paginated)
+GET  /scans/{id}/heatmap        → serve heatmap file
+GET  /scans/{id}/original       → serve original xray file
+PUT  /scans/{id}/radiologist-review → add notes, mark reviewed
+
+── appointment_router.py ─────────────────────────────────────────────────────
+GET  /appointments/mine                        → own appointments
+GET  /appointments/doctor-queue                → today's queue for doctor
+GET  /appointments/{id}                        → appointment detail
+PUT  /appointments/{id}/confirm                → doctor confirms
+PUT  /appointments/{id}/status                 → update status
+POST /appointments/{id}/notes                  → save consultation notes
+GET  /appointments/{id}/notes                  → get notes
+
+── doctor_router.py ──────────────────────────────────────────────────────────
+GET  /doctors                  → list all doctors (admin)
+GET  /doctors/{id}             → doctor detail with today's count
+PUT  /doctors/{id}/availability→ toggle available status
+
+── admin_router.py ───────────────────────────────────────────────────────────
+GET  /admin/stats
+  Returns:
+  {
+    total_patients: int,
+    scans_today: int,
+    covid_positive_today: int,
+    covid_positive_rate: float,
+    urgency_breakdown: {critical: int, urgent: int, routine: int},
+    doctor_workload: [{doctor_name, today_count, capacity}],
+    recent_scans: [last 10 scans with basic info],
+    trend_7day: [{date, positive_count, total_count}]
+  }
+
+GET  /admin/patients           → paginated patient list
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 9 — FRONTEND PAGES
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Design: Clean medical UI. White background. Teal (#0D9488) primary color.
+Use Tailwind CSS classes throughout. No UI library — build all components raw.
+
+COLORS TO USE:
+  Primary teal:   #0D9488 (buttons, accents, headers)
+  COVID positive: #DC2626 (red — danger alerts, COVID result cards)
+  Normal result:  #16A34A (green — success, normal result cards)
+  Urgent/warning: #D97706 (amber — urgent tier badges)
+  Background:     #F8FAFC (very light gray page background)
+  Cards:          #FFFFFF (white card backgrounds)
+  Text primary:   #0F172A
+  Text secondary: #64748B
+
+── /login ────────────────────────────────────────────────────────────────────
+  Centered card (max-w-md, shadow, rounded-xl, white bg)
+  Top: App logo (a simple lung SVG icon inline) + "COVID-XRayNet"
+  Subtitle: "AI-Powered COVID-19 Screening System"
+  Email field, Password field (show/hide toggle)
+  Login button (teal, full width)
+  "Don't have an account?" link to /register
+  Demo credentials box (gray bg, show all seed credentials for easy testing)
+
+── /register ─────────────────────────────────────────────────────────────────
+  Two cards:
+  Card 1: Account Details (email, password, confirm password)
+  Card 2: Role selection (Patient or Doctor as large clickable tiles)
+          If Patient: full_name, date_of_birth, sex
+          If Doctor: full_name, specialization (dropdown), clinic (dropdown)
+  Submit → auto-login and redirect to appropriate dashboard
+
+── PATIENT: /patient/dashboard ──────────────────────────────────────────────
+  Greeting: "Welcome back, [name]"
+  
+  Profile completeness banner (if incomplete):
+    Yellow/amber banner: "Complete your profile to submit scans"
+    Progress bar showing % complete
+    "Complete Now" button → /patient/profile
+
+  Stats row (3 cards):
+    Total Scans | Last Result | Next Appointment
+  
+  Recent Scans section (last 3):
+    Each row: Date | Result badge (COVID+/Normal) | Risk | Action button
+  
+  Upcoming Appointment card (if exists):
+    Doctor avatar (initials in colored circle) | Doctor name + specialty
+    Clinic name | Date & Time | Urgency badge
+    "View Details" button
+
+── PATIENT: /patient/profile (multi-step) ───────────────────────────────────
+  Step progress bar at top (4 steps, filled circles connected by lines)
+
+  STEP 1 — Personal Info:
+    Full name*, Date of birth*, Sex* (radio buttons: Male/Female/Other)
+    Blood Group* (dropdown: all 8 types, required)
+    Phone, City* (text), State
+
+  STEP 2 — Medical History:
+    Pre-existing conditions (checkbox grid, 2 columns):
+      [ ] Diabetes     [ ] Hypertension
+      [ ] Asthma       [ ] Cardiac Disease
+      [ ] Chronic Kidney Disease [ ] Immunocompromised
+      [ ] Obesity      [ ] COPD
+      [ ] Other (text field if checked)
+    Each checked condition shows a small severity dropdown below it
+    
+    Previous COVID section:
+      "Have you had COVID-19 before?" (Yes/No radio)
+      If Yes: date picker for when
+    
+    Vaccination status (radio group with 4 options)
+    If vaccinated: vaccine type text field
+    Current medications (textarea)
+    Emergency contact (name + phone)
+
+  STEP 3 — Upload Records:
+    Drag-and-drop zone with dashed border
+    Click to browse or drag files here
+    Accepted: PDF, JPG, PNG (max 10MB)
+    Record type select + description text + date picker
+    Uploaded files list below: name | type | size | ✕ delete
+
+  STEP 4 — Review:
+    All data shown as read-only summary cards (one per section)
+    "Edit" links go back to respective steps
+    "Save Profile" button
+    On success: green checkmark animation + "Profile Complete!"
+                → redirect to /patient/submit-scan
+
+── PATIENT: /patient/submit-scan ────────────────────────────────────────────
+  Requires complete profile (show banner + button if not complete)
+
+  Upload card:
+    Large dashed drop zone (min-h-48)
+    Center: upload icon + "Drop your chest X-ray here"
+    "or click to browse" below
+    Accepted formats shown: JPEG, PNG (max 10MB)
+    Important note: "Please upload a frontal (PA or AP) chest X-ray only"
+    
+    After file selected:
+      Show image preview (thumbnail, 200px max)
+      Show filename and file size
+      "Remove" button to re-select
+
+  Details card (below upload):
+    SpO2 Reading (%): number input (80-100), with info icon
+      Tooltip: "Oxygen saturation level. Check with a pulse oximeter."
+    Symptoms onset: "How many days have you had symptoms?" (0-30)
+    Referring doctor: text field (optional)
+
+  Submit button: "Analyze X-Ray" (teal, full width, large)
+  
+  Processing overlay (shown while analyzing):
+    Semi-transparent backdrop over the page
+    White card in center showing animated steps:
+    
+    Animated step list (steps appear one by one):
+    [spinner → checkmark] Preprocessing image...
+    [spinner → checkmark] Running AI analysis...
+    [spinner → checkmark] Computing risk score...
+    [spinner → checkmark] Finding your doctor...
+    
+    Each step takes ~0.8s to "complete" (setTimeout animation)
+    Auto-navigate to result page when API returns
+
+── PATIENT: /patient/scan/:scanId ───────────────────────────────────────────
+  This is the most important page. Build it well.
+
+  RESULT BANNER (full width, color coded):
+    COVID POSITIVE:
+      Red background (#DC2626), white text
+      Large "⚠ COVID-19 Detected" headline (text-3xl font-bold)
+      Subtitle: "[X]% probability · [Urgency] priority"
+    NORMAL:
+      Green background (#16A34A), white text
+      Large "✓ No COVID-19 Detected" headline
+      Subtitle: "[X]% probability of normal lungs"
+
+  Two-column layout below banner:
+
+  LEFT COLUMN:
+    X-Ray Viewer Card:
+      Title: "X-Ray Analysis"
+      Canvas element (full width, aspect ratio 1:1)
+      Shows original X-ray by default
+      Range slider labeled "Heatmap Intensity" (0-100%)
+        0% = original only, 100% = heatmap only, default 50%
+      Two small buttons below: "Original" (sets to 0%), "Heatmap" (100%)
+      Small legend below slider:
+        Red/Orange = high concern areas
+        Yellow/Green = lower concern areas
+
+    Heatmap Note:
+      Small gray card: "The highlighted regions show which areas of the lung 
+      most influenced the AI's decision. This is for informational purposes 
+      and must be reviewed by a qualified radiologist."
+
+  RIGHT COLUMN:
+    Risk Analysis Card:
+      Risk Score: large circular gauge (CSS, not canvas)
+        Show score as percentage in center (e.g. "72%")
+        Color: red >75, amber 50-75, green <50
+      Urgency badge: "CRITICAL" / "URGENT" / "ROUTINE" (colored pill)
+      
+      Factors breakdown (4 rows):
+        Each row: label | colored progress bar | contribution value
+        COVID Signal: [===----] 47%
+        Age Factor:   [==-----] 9%
+        Comorbidities:[===----] 10%
+        SpO2 Level:   [=------] 6%
+
+    Appointment Card (if COVID+ or urgent):
+      Title: "Your Appointment"
+      Doctor info row:
+        Avatar (initials circle in teal)
+        Name + specialization badge
+      Details:
+        Clinic: name + full address
+        Date & Time: formatted nicely (e.g. "Tuesday, 15 Jan 2025 at 2:30 PM")
+        Distance: "[X] km from your city"
+        Urgency: colored badge
+      Buttons row:
+        "Get Directions" (opens Google Maps link in new tab)
+        "Download Report" (opens /patient/scan/:id/report in new tab)
+
+    Instructions Card:
+      If COVID positive:
+        Red border, title "Important Instructions"
+        • Self-isolate immediately
+        • Wear a mask around others
+        • Monitor your oxygen levels (SpO2) regularly
+        • Attend your appointment as scheduled
+        • Seek emergency care if SpO2 drops below 90%
+      If normal:
+        Green border, title "You're Clear"
+        • No COVID-19 detected in this scan
+        • Continue following safety guidelines
+        • Re-scan if symptoms develop
+
+── PATIENT: /patient/appointments ───────────────────────────────────────────
+  Tabs: "Upcoming" | "Past"
+  
+  Each appointment card:
+    Left colored stripe (red=critical, amber=urgent, green=routine)
+    Doctor name + specialty
+    Clinic name + city
+    Date + time
+    Status badge
+    "View Consultation Notes" button (if completed)
+
+── DOCTOR: /doctor/dashboard ────────────────────────────────────────────────
+  Header: "Dr. [name]'s Dashboard" + today's date
+  
+  4 stat cards:
+    Today's Appointments | Critical | Urgent | Routine
+  
+  Appointment Queue (main content):
+    Filter tabs: All | Critical | Urgent | Routine
+    
+    Each card (sorted by urgency then time):
+      Left border color (red/amber/green based on urgency)
+      Top row: [Urgency badge] [Patient name, Age, Sex] [Time] [Status]
+      Second row: COVID probability bar + percentage
+      Third row: Conditions tags (Diabetes, Hypertension, etc.)
+      "Open Consultation" button (teal, right side)
+
+── DOCTOR: /doctor/appointment/:id ──────────────────────────────────────────
+  Two-column layout
+
+  LEFT: Patient Profile Panel
+    Header card:
+      Large initials avatar (teal circle)
+      Full name (text-xl)
+      Age + Sex + Blood Group badge (highlighted red if O- or AB-)
+      City + assigned clinic
+    
+    Vitals Card:
+      SpO2: large number with color (green/amber/red)
+      Symptom Duration: "[X] days"
+    
+    Conditions Card:
+      Badge list of all conditions with severity color
+      Empty state: "No conditions recorded"
+    
+    Vaccination Card:
+      Status badge + vaccine type + dates
+    
+    Medical History Timeline:
+      List of uploaded records (chronological)
+      Each: type icon + date + description + Download link
+      Empty: "No previous records uploaded"
+    
+    Medications:
+      Text display of current medications
+      Empty: "None recorded"
+    
+    Previous COVID:
+      Either "No previous COVID history" or "Previous infection: [date]"
+
+  RIGHT: Clinical Panel
+    X-Ray Viewer (same HeatmapViewer component as patient view)
+    
+    AI Result summary:
+      Prediction label badge
+      COVID probability + Normal probability (two horizontal bars)
+      Risk score + urgency tier
+    
+    Consultation Notes Form:
+      All fields as textareas with clear labels
+      Chief Complaint | Clinical Findings | Diagnosis
+      Treatment Plan | Additional Tests | Follow-up Date
+      "Save Notes" button (teal, full width)
+      Success: green "Notes saved successfully!" toast
+    
+    Quick Actions:
+      Row of buttons: Confirm | Mark Completed | No Show | Reschedule
+
+── ADMIN: /admin/dashboard ──────────────────────────────────────────────────
+  Top KPI row (4 cards with icons):
+    Total Patients | Scans Today | COVID+ Today | Active Doctors
+  
+  Charts row (2 charts side by side):
+    Left: "7-Day COVID Trend" — Line chart (Chart.js)
+      X: last 7 dates, Y: positive count vs total scans
+    Right: "Today's Risk Distribution" — Doughnut chart (Chart.js)
+      Critical / Urgent / Routine segments (red/amber/green)
+  
+  Bottom section (2 tables):
+    Left: "Doctor Workload Today"
+      Table: Doctor | Specialty | Appts Today | Capacity | % Used
+      Progress bar in % Used column
+    Right: "Recent Critical Cases"
+      Table: Patient (anonymized, first name only) | Time | Risk Score | Status
+
+── RADIOLOGIST: /radiologist/queue ──────────────────────────────────────────
+  Title: "Unreviewed Scans — Sorted by Risk"
+  
+  Table:
+    Columns: Date | Patient Age/Sex | COVID Prob | Risk Score | Urgency | Action
+    Sorted: highest risk score first
+    "Review" button opens the same scan result view
+    After review: form for notes + "Mark Reviewed" button
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 10 — HEATMAP VIEWER COMPONENT
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Implement frontend/src/components/HeatmapViewer.jsx:
+
+Props: { originalUrl, heatmapUrl }
+
+Uses an HTML5 Canvas to blend two images.
+
+const HeatmapViewer = ({ originalUrl, heatmapUrl }) => {
+  const canvasRef = useRef(null)
+  const [opacity, setOpacity] = useState(50)
+  const [imagesLoaded, setImagesLoaded] = useState(false)
+
+  useEffect(() => {
+    // Load both images
+    const original = new Image()
+    const heatmap = new Image()
+    original.crossOrigin = 'anonymous'
+    heatmap.crossOrigin = 'anonymous'
+    
+    let loadCount = 0
+    const onLoad = () => {
+      loadCount++
+      if (loadCount === 2) {
+        setImagesLoaded(true)
+        draw()
+      }
+    }
+    original.onload = onLoad
+    heatmap.onload = onLoad
+    original.src = originalUrl
+    heatmap.src = heatmapUrl
+    
+    // Store refs for redraw
+    canvasRef.current._original = original
+    canvasRef.current._heatmap = heatmap
+  }, [originalUrl, heatmapUrl])
+
+  useEffect(() => {
+    if (imagesLoaded) draw()
+  }, [opacity, imagesLoaded])
+
+  const draw = () => {
+    const canvas = canvasRef.current
+    if (!canvas || !canvas._original) return
+    const ctx = canvas.getContext('2d')
+    const img = canvas._original
+    const hm = canvas._heatmap
+    
+    // Maintain aspect ratio
+    canvas.width = canvas.offsetWidth
+    canvas.height = canvas.offsetWidth  // square aspect ratio
+    
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    ctx.globalAlpha = opacity / 100
+    ctx.drawImage(hm, 0, 0, canvas.width, canvas.height)
+    ctx.globalAlpha = 1
+  }
+
+  const downloadBlended = () => {
+    const link = document.createElement('a')
+    link.download = 'xray-analysis.png'
+    link.href = canvasRef.current.toDataURL()
+    link.click()
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <canvas ref={canvasRef} className="w-full rounded-lg border" />
+      {!imagesLoaded && (
+        <div className="w-full h-64 bg-gray-100 rounded-lg animate-pulse 
+                        flex items-center justify-center text-gray-400">
+          Loading X-ray...
+        </div>
+      )}
+      <div className="flex items-center gap-3">
+        <button onClick={() => setOpacity(0)}
+          className="text-xs px-2 py-1 border rounded hover:bg-gray-50">
+          Original
+        </button>
+        <input type="range" min="0" max="100" value={opacity}
+          onChange={e => setOpacity(Number(e.target.value))}
+          className="flex-1" />
+        <button onClick={() => setOpacity(100)}
+          className="text-xs px-2 py-1 border rounded hover:bg-gray-50">
+          Heatmap
+        </button>
+      </div>
+      <div className="text-xs text-gray-500 text-center">
+        Heatmap intensity: {opacity}%
+      </div>
+      <button onClick={downloadBlended}
+        className="text-sm text-teal-600 hover:text-teal-800 underline text-center">
+        Download blended image
+      </button>
+    </div>
+  )
+}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 11 — AUTH CONTEXT & API CLIENT (frontend/src/api.js)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+frontend/src/App.jsx — AuthContext:
+  Stores: { user, token, login(token, user), logout() }
+  Token persisted in localStorage ('covid_xray_token')
+  On app load: read token from localStorage, set in state
+  Provides context to all children via AuthContext.Provider
+
+frontend/src/api.js — single file with ALL API calls:
+
+  const BASE = 'http://localhost:8000/api/v1'
+  
+  const getToken = () => localStorage.getItem('covid_xray_token')
+  
+  const authHeaders = () => ({
+    'Authorization': `Bearer ${getToken()}`,
+    'Content-Type': 'application/json'
+  })
+  
+  const authHeadersMultipart = () => ({
+    'Authorization': `Bearer ${getToken()}`
+    // No Content-Type — browser sets it with boundary for FormData
+  })
+  
+  // Handle 401 → clear token and redirect to login
+  const handleResponse = async (res) => {
+    if (res.status === 401) {
+      localStorage.removeItem('covid_xray_token')
+      window.location.href = '/login'
+      return
+    }
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.detail || 'Request failed')
+    return data
+  }
+  
+  // Auth
+  export const loginApi = (email, password) => ...
+  export const registerApi = (data) => ...
+  export const getMeApi = () => ...
+  
+  // Patient
+  export const saveProfileApi = (data) => ...
+  export const getMyProfileApi = () => ...
+  export const addConditionApi = (data) => ...
+  export const removeConditionApi = (id) => ...
+  export const getPatientFullApi = (patientId) => ...
+  
+  // Records
+  export const uploadRecordApi = (formData) => ...
+  export const getMyRecordsApi = () => ...
+  export const getPatientRecordsApi = (patientId) => ...
+  
+  // Scans
+  export const submitScanApi = (formData) => ...
+  export const getScanResultApi = (scanId) => ...
+  export const getMyScansApi = () => ...
+  export const reviewScanApi = (scanId, data) => ...
+  
+  // Appointments
+  export const getMyAppointmentsApi = () => ...
+  export const getDoctorQueueApi = () => ...
+  export const getAppointmentApi = (id) => ...
+  export const confirmAppointmentApi = (id) => ...
+  export const updateAppointmentStatusApi = (id, status) => ...
+  export const saveNotesApi = (id, data) => ...
+  export const getNotesApi = (id) => ...
+  
+  // Admin
+  export const getAdminStatsApi = () => ...
+  export const getAdminPatientsApi = () => ...
+  export const getDoctorsApi = () => ...
+  export const toggleDoctorAvailabilityApi = (id) => ...
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 12 — SEED DATA (backend/seed.py)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Running python seed.py should:
+1. Clear all existing data
+2. Create all tables (call Base.metadata.create_all)
+3. Insert the following data
+
+USERS (print credentials at end):
+  admin@demo.com / Admin@123         → admin role
+  doctor1@demo.com / Doctor@123      → doctor role (pulmonology)
+  doctor2@demo.com / Doctor@123      → doctor role (general_physician)
+  doctor3@demo.com / Doctor@123      → doctor role (infectious_disease)
+  radio@demo.com / Radio@123         → radiologist role
+  patient1@demo.com / Patient@123    → patient (complete profile, Mumbai)
+  patient2@demo.com / Patient@123    → patient (incomplete profile)
+
+CLINICS:
+  "City General Hospital" — Mumbai, Maharashtra
+    lat: 19.0760, lng: 72.8777
+  "Apollo Medical Center" — Delhi, Delhi
+    lat: 28.7041, lng: 77.1025
+  "Sunrise Care Clinic" — Pune, Maharashtra
+    lat: 18.5204, lng: 73.8567
+
+DOCTORS (linked to users + clinics):
+  doctor1 → Dr. Priya Sharma → pulmonology → City General Hospital
+  doctor2 → Dr. Rahul Mehta → general_physician → Apollo Medical Center
+  doctor3 → Dr. Anita Iyer → infectious_disease → Sunrise Care Clinic
+
+DOCTOR SCHEDULES (for all 3 doctors):
+  Monday through Friday (0-4)
+  Start: "09:00", End: "17:00", slot_duration: 30 minutes
+
+PATIENT 1 PROFILE (complete, use as the demo patient):
+  full_name: "Arjun Sharma"
+  date_of_birth: 1978-03-15  (age 46)
+  sex: male
+  blood_group: "B+"
+  phone: "+91 9876543210"
+  city: "Mumbai"
+  state: "Maharashtra"
+  vaccination_status: "fully_vaccinated"
+  vaccine_type: "Covishield"
+  previous_covid: False
+  current_medications: "Metformin 500mg (for diabetes)"
+  emergency_contact: "Sunita Sharma - +91 9876543211"
+  profile_complete: True
+
+PATIENT 1 CONDITIONS:
+  - Diabetes, severity: moderate, diagnosed: 2019-06-01
+  - Hypertension, severity: mild, diagnosed: 2021-03-15
+
+At the end of seed.py, print a formatted table:
+  ╔══════════════════════════════════════════════════════╗
+  ║         DEMO CREDENTIALS (Local Prototype)           ║
+  ╠══════════════════════════════════════════════════════╣
+  ║ Role          Email               Password           ║
+  ║ Admin         admin@demo.com      Admin@123          ║
+  ║ Doctor        doctor1@demo.com    Doctor@123         ║
+  ║ Doctor        doctor2@demo.com    Doctor@123         ║
+  ║ Doctor        doctor3@demo.com    Doctor@123         ║
+  ║ Radiologist   radio@demo.com      Radio@123          ║
+  ║ Patient       patient1@demo.com   Patient@123        ║
+  ║ Patient       patient2@demo.com   Patient@123        ║
+  ╚══════════════════════════════════════════════════════╝
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 13 — STARTUP SCRIPTS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+start.sh (Linux/Mac):
+  #!/bin/bash
+  echo "Starting COVID-XRayNet Prototype..."
+  
+  # Backend
+  cd backend
+  python -m venv venv 2>/dev/null || true
+  source venv/bin/activate
+  pip install -r requirements.txt -q
+  python seed.py
+  uvicorn main:app --host 0.0.0.0 --port 8000 --reload &
+  BACKEND_PID=$!
+  echo "Backend running at http://localhost:8000"
+  echo "API docs at http://localhost:8000/docs"
+  
+  # Frontend
+  cd ../frontend
+  npm install -q
+  npm run dev &
+  FRONTEND_PID=$!
+  echo "Frontend running at http://localhost:5173"
+  
+  echo ""
+  echo "Both services started. Press Ctrl+C to stop."
+  wait
+
+start.bat (Windows):
+  Equivalent batch script for Windows using:
+  python -m venv venv
+  venv\Scripts\activate
+  pip install -r requirements.txt
+  python seed.py
+  start uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+  cd ..\frontend
+  npm install
+  npm run dev
+
+backend/.env (created by startup, not committed):
+  SECRET_KEY=local-prototype-secret-key-change-in-prod
+  ALGORITHM=HS256
+  ACCESS_TOKEN_EXPIRE_MINUTES=1440
+  DATABASE_URL=sqlite:///./prototype.db
+  UPLOAD_DIR=./uploads
+
+main.py startup event:
+  @app.on_event("startup")
+  def startup():
+    # Create all tables
+    Base.metadata.create_all(bind=engine)
+    # Create upload directories
+    for folder in ["uploads/xrays", "uploads/heatmaps", "uploads/records"]:
+        Path(folder).mkdir(parents=True, exist_ok=True)
+
+  Static file serving for uploads:
+  app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+  Image URLs returned from API: "http://localhost:8000/uploads/xrays/{filename}"
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 14 — NOTIFICATION CONSOLE OUTPUT
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+backend/services/notifier.py — print to terminal (no real sending):
+
+def send_appointment_notification(patient_name, patient_phone, patient_email,
+                                   result_label, covid_prob, urgency,
+                                   doctor_name, clinic_name, clinic_address,
+                                   scheduled_at):
+  print("\n" + "="*60)
+  print("📱 SMS NOTIFICATION (simulated)")
+  print("="*60)
+  print(f"TO: {patient_phone}")
+  print(f"COVID-XRayNet: Result ready for {patient_name}.")
+  if result_label == "covid_positive":
+    print(f"RESULT: COVID-19 DETECTED ({covid_prob:.0%} probability)")
+  else:
+    print(f"RESULT: No COVID-19 detected")
+  print(f"Appointment: Dr. {doctor_name} at {clinic_name}")
+  print(f"When: {scheduled_at.strftime('%d %b %Y at %I:%M %p')}")
+  print(f"Urgency: {urgency.upper()}")
+  
+  print("\n" + "="*60)
+  print("📧 EMAIL NOTIFICATION (simulated)")
+  print("="*60)
+  print(f"TO: {patient_email}")
+  print(f"SUBJECT: Your COVID-19 Screening Result — {result_label.replace('_', ' ').title()}")
+  print(f"Dear {patient_name},")
+  print(f"Your chest X-ray has been analyzed.")
+  if result_label == "covid_positive":
+    print(f"RESULT: COVID-19 DETECTED ({covid_prob:.0%} confidence)")
+    print(f"Urgency Level: {urgency.upper()}")
+    print(f"Please self-isolate and attend your appointment.")
+  else:
+    print(f"RESULT: No COVID-19 detected. Your lungs appear normal.")
+  print(f"\nDoctor: Dr. {doctor_name}")
+  print(f"Clinic: {clinic_name}")
+  print(f"Address: {clinic_address}")
+  print(f"Date/Time: {scheduled_at.strftime('%A, %d %B %Y at %I:%M %p')}")
+  print("="*60 + "\n")
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 15 — README.md
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Write README.md at the root with:
+
+  # COVID-XRayNet — Local Prototype
+  
+  AI-powered COVID-19 chest X-ray detection with smart doctor allocation.
+  Runs entirely on your laptop — no Docker, no cloud, no GPU.
+  
+  ## Prerequisites
+  - Python 3.10 or higher
+  - Node.js 18 or higher
+  - ~500MB disk space
+  
+  ## Quick Start (3 commands)
+  git clone / download the project
+  chmod +x start.sh
+  ./start.sh          # Linux/Mac
+  start.bat           # Windows
+  
+  Then open: http://localhost:5173
+  
+  ## What You'll See
+  Step-by-step demo walkthrough:
+  1. Open http://localhost:5173
+  2. Login as patient: patient1@demo.com / Patient@123
+  3. Profile is already complete — go to "Submit X-Ray"
+  4. Upload any chest X-ray JPEG (or use sample_xray.jpg provided)
+  5. Wait ~3 seconds for "AI" analysis
+  6. See result: COVID probability, heatmap, risk score, doctor assigned
+  7. Login as doctor: doctor1@demo.com / Doctor@123
+  8. See the patient in your queue with full medical profile
+  9. Login as admin: admin@demo.com / Admin@123
+  10. See the dashboard charts and statistics
+  
+  ## Demo Credentials
+  [table of all credentials]
+  
+  ## How the Mock AI Works
+  [brief explanation: pixel brightness → probability → heatmap ellipses]
+  
+  ## Resetting Demo Data
+  cd backend && python seed.py
+  
+  ## API Documentation
+  http://localhost:8000/docs (Swagger UI, auto-generated)
+  
+  ## Upgrading to Real Model
+  [instructions for dropping in a real .h5 file]
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 16 — SAMPLE X-RAY (provide one)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Create a Python script: backend/create_sample_xray.py
+
+This script generates a synthetic "chest X-ray looking" grayscale image
+using Pillow that people can upload to test the demo:
+
+from PIL import Image, ImageDraw, ImageFilter
+import random
+
+def create_sample_xray(filename="sample_xray.jpg", has_opacity=True):
+  """Create a synthetic grayscale image resembling a chest X-ray"""
+  
+  w, h = 512, 512
+  img = Image.new('L', (w, h), color=20)  # very dark background
+  draw = ImageDraw.Draw(img)
+  
+  # Rib cage (white curved lines)
+  for i in range(6):
+    y = 120 + i * 45
+    # Left ribs
+    draw.arc([60, y-20, 220, y+30], start=200, end=340, fill=180, width=3)
+    # Right ribs
+    draw.arc([292, y-20, 452, y+30], start=200, end=340, fill=180, width=3)
+  
+  # Spine (vertical white line center)
+  draw.rectangle([248, 80, 264, 420], fill=200)
+  
+  # Lungs (lighter gray areas)
+  draw.ellipse([70, 90, 240, 380], fill=80)   # left lung
+  draw.ellipse([272, 90, 440, 380], fill=80)  # right lung
+  
+  if has_opacity:
+    # Simulate ground-glass opacities (COVID-like white patches)
+    for _ in range(random.randint(3, 6)):
+      cx = random.randint(80, 230) if random.random() > 0.5 else random.randint(282, 430)
+      cy = random.randint(150, 340)
+      r = random.randint(20, 50)
+      opacity_brightness = random.randint(140, 200)
+      draw.ellipse([cx-r, cy-r, cx+r, cy+r], fill=opacity_brightness)
+  
+  # Heart shadow (center-left)
+  draw.ellipse([200, 200, 310, 360], fill=50)
+  
+  # Smooth and add noise
+  img = img.filter(ImageFilter.GaussianBlur(radius=2))
+  
+  # Add subtle noise
+  import numpy as np
+  arr = np.array(img, dtype=np.float32)
+  noise = np.random.normal(0, 5, arr.shape)
+  arr = np.clip(arr + noise, 0, 255).astype(np.uint8)
+  img = Image.fromarray(arr)
+  
+  img.save(filename, 'JPEG', quality=90)
+  print(f"Sample X-ray created: {filename}")
+  return filename
+
+create_sample_xray("../sample_xray.jpg", has_opacity=True)
+create_sample_xray("../sample_xray_normal.jpg", has_opacity=False)
+
+Call this from seed.py so sample images are always available.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION 17 — BUILD ORDER
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Build in this exact order:
+
+PHASE 1 — BACKEND FOUNDATION
+  1.  Project directories + requirements.txt
+  2.  backend/.env + backend/database.py (SQLite setup)
+  3.  backend/models.py (all models, create_all on import)
+  4.  backend/auth.py (JWT utils, password hashing)
+  5.  backend/schemas.py (all Pydantic models)
+  6.  backend/dependencies.py (get_db, get_current_user)
+
+PHASE 2 — ML SERVICES
+  7.  backend/services/mock_ml.py (MockCOVIDModel + generate_heatmap)
+  8.  backend/services/risk_engine.py (compute_risk_score)
+  9.  backend/services/allocator.py (CITY_COORDINATES + allocate_doctor)
+  10. backend/services/notifier.py (console print)
+
+PHASE 3 — API ROUTERS
+  11. backend/routers/auth_router.py
+  12. backend/routers/patient_router.py (profile + conditions + records)
+  13. backend/routers/scan_router.py (submit — the main flow)
+  14. backend/routers/appointment_router.py
+  15. backend/routers/doctor_router.py
+  16. backend/routers/admin_router.py
+
+PHASE 4 — MAIN + SEED
+  17. backend/main.py (register all routers + startup + static files)
+  18. backend/create_sample_xray.py
+  19. backend/seed.py
+
+PHASE 5 — FRONTEND FOUNDATION
+  20. package.json + vite.config.js + index.html (with Tailwind CDN)
+  21. frontend/src/main.jsx + App.jsx (AuthContext + Router)
+  22. frontend/src/api.js (all API functions)
+  23. frontend/src/components/Navbar.jsx
+  24. frontend/src/components/ProtectedRoute.jsx
+  25. frontend/src/components/HeatmapViewer.jsx
+  26. frontend/src/components/StepForm.jsx
+
+PHASE 6 — PATIENT PAGES
+  27. Login.jsx + Register.jsx
+  28. PatientDashboard.jsx
+  29. ProfileSetup.jsx (multi-step)
+  30. SubmitScan.jsx (with processing animation)
+  31. ScanResult.jsx (full result page — most important)
+  32. MyAppointments.jsx
+
+PHASE 7 — DOCTOR + ADMIN PAGES
+  33. DoctorDashboard.jsx
+  34. PatientConsult.jsx (full clinical view)
+  35. AdminDashboard.jsx (with Chart.js charts)
+  36. ReviewQueue.jsx (radiologist)
+
+PHASE 8 — STARTUP SCRIPTS + DOCS
+  37. start.sh + start.bat
+  38. README.md
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FINAL RULES
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+1. Every function must be fully implemented. No "pass", no "# TODO".
+
+2. After building, the ONLY setup required from the user is:
+   ./start.sh
+   Then open http://localhost:5173 and log in.
+
+3. The MockCOVIDModel must produce different results for different images.
+   Uploading the two sample X-rays (with/without opacity) should give
+   noticeably different probabilities.
+
+4. The scan submit endpoint is the most critical. It must:
+   - Accept the image file
+   - Process it with MockCOVIDModel
+   - Generate the heatmap
+   - Compute risk score
+   - Allocate a doctor
+   - Create appointment
+   - Print notifications to console
+   - Return the full result in a single synchronous response
+   All in under 5 seconds on a normal laptop.
+
+5. The ScanResult page and PatientConsult page are the two most
+   important frontend pages. Spend the most effort making them look good
+   and complete.
+
+6. CORS must be configured to allow http://localhost:5173 to call
+   http://localhost:8000. Put this in main.py:
+   app.add_middleware(CORSMiddleware,
+     allow_origins=["http://localhost:5173"],
+     allow_credentials=True,
+     allow_methods=["*"],
+     allow_headers=["*"])
+
+7. Do not truncate any file. Write every file completely.
+
+8. Start building now. Output all files.

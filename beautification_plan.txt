@@ -1,0 +1,43 @@
+COVID-XRayNet Prototype — Beautification Plan
+======================================================
+This document outlines the planned design overhaul to transition the application from a generic teal/slate utility theme to a warm, natural Health Tech aesthetic.
+
+1. Global Styles & Foundation (index.html, base CSS)
+------------------------------------------------------
+- Background: Change pure white (#FFFFFF) to Warm White (#FDFAF5).
+- Colour Palette Integration:
+  - Primary/Text: Deep Forest (#1E3A0F)
+  - Accents/Buttons/Hover: Sage Green (#5A8A3C) & Pale Sage (#C8DDB8)
+  - Highlights/Emphases: Terracotta (#B85C2A)
+  - Surfaces/Cards: Cream (#FAF6ED) & Parchment (#EFE8D6)
+- Typography:
+  - Headings & Display Text: 'Fraunces' (serif, weight 500, selective italics).
+  - Body & UI Text: 'DM Sans' (sans-serif, clean, modern, line-height 1.7).
+- Visual Depth: Add large, low-opacity (10-15%) green/sage blurred "blobs" fixed in the background to add organic depth without clutter.
+
+2. Component Level Changes
+------------------------------------------------------
+- Cards & Containers:
+  - Replace harsh borders with soft rounded corners (20-32px border-radius).
+  - Remove heavy drop shadows. Apply subtle inner glows, layered background colours, or thin (1px) Pale Sage borders instead.
+  - Apply Cream (#FAF6ED) as the default card surface colour.
+- Buttons & Interactions:
+  - Transition hover states smoothly (0.2s ease).
+  - Use Deep Forest or Sage Green for primary buttons, replacing the current bright teal gradients.
+  - Avoid snappy hover animations in favour of gentle lifts or soft glow effects.
+- Typography Details:
+  - Use small uppercase text with wide tracking (letter-spacing: 0.08em) for small labels, tags, and section headers to feel refined.
+  - Employ Fraunces italics sparingly for emotionally resonant phrases (e.g., "AI-Powered Screening").
+
+3. Page-Specific Enhancements
+------------------------------------------------------
+- Navbar: Update background to a translucent Warm White with a Pale Sage bottom border. Change the bright gradient logo to a Deep Forest/Sage theme.
+- Login / Register: Replace the stark, tech-heavy dark blue/teal gradient background with a soft Warm White and Parchment split, incorporating organic SVG dividers or soft blobs. Use Cream for the login cards.
+- Patient Dashboard: Soften the stat cards and recent scans lists. Alternate section backgrounds between Warm White and Parchment to create rhythm without heavy dividing lines.
+- Submit Scan: Make the drag-and-drop zone feel softer and more inviting (dashed Pale Sage border, Cream background on hover).
+- Doctor / Admin Dashboards: Apply the same warm palette to charts, patient queues, and KPI cards, stepping away from the cold reds/blues and moving towards terracotta, sage, and forest tones for status indicators.
+
+4. Micro-interactions & Animations
+------------------------------------------------------
+- Add fade-up and gentle float animations to cards as they scroll into view.
+- Ensure all hover states on interactive elements feel natural and fluid, reinforcing the calm, trustworthy vibe rather than a sterile software feel.

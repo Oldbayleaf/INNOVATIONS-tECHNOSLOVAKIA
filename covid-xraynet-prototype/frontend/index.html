@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>X-Link - Chest X-Ray Analysis</title>
+    <meta name="description" content="AI-powered COVID-19 chest X-ray detection with smart doctor allocation" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400;1,9..144,500&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap" rel="stylesheet" />
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['DM Sans', 'sans-serif'],
+              display: ['Fraunces', 'serif'],
+            },
+            colors: {
+              forest:  { 50: '#f0f5ed', 100: '#dce8d4', 200: '#C8DDB8', 300: '#a8c896', 400: '#7daa5e', 500: '#5A8A3C', 600: '#3d6e25', 700: '#2d5519', 800: '#1E3A0F', 900: '#122508' },
+              warm:    { 50: '#FDFAF5', 100: '#FAF6ED', 200: '#EFE8D6', 300: '#e4d8be', 400: '#d4c29e', 500: '#c4ac7e' },
+              terra:   { 50: '#fdf3ed', 100: '#f9e0d0', 200: '#f3c1a1', 300: '#e99a6d', 400: '#d97642', 500: '#B85C2A', 600: '#964a22', 700: '#743a1b' },
+              sage:    { 50: '#EAF3DE', 100: '#dcebc8', 200: '#C8DDB8', 300: '#a8c896', 400: '#7daa5e', 500: '#5A8A3C' },
+            },
+            borderRadius: {
+              '2xl': '20px',
+              '3xl': '28px',
+              '4xl': '32px',
+            },
+          }
+        }
+      }
+    </script>
+    <style>
+      * { font-family: 'DM Sans', sans-serif; }
+      h1, h2, h3, .font-display { font-family: 'Fraunces', serif; }
+      body { background: #FDFAF5; color: #1E3A0F; }
+      ::selection { background: #C8DDB8; color: #1E3A0F; }
+
+      /* Smooth scrollbar */
+      ::-webkit-scrollbar { width: 8px; }
+      ::-webkit-scrollbar-track { background: #FAF6ED; }
+      ::-webkit-scrollbar-thumb { background: #C8DDB8; border-radius: 4px; }
+      ::-webkit-scrollbar-thumb:hover { background: #5A8A3C; }
+
+      /* Organic wave section divider */
+      .wave-divider {
+        width: 100%;
+        height: 60px;
+        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 60' fill='none'%3E%3Cpath d='M0 20C240 50 480 0 720 30C960 60 1200 10 1440 40V60H0V20Z' fill='%23EAF3DE'/%3E%3C/svg%3E") no-repeat center;
+        background-size: cover;
+      }
+
+      /* Fade-up scroll animation */
+      @keyframes fadeUp {
+        from { opacity: 0; transform: translateY(24px); }
+        to   { opacity: 1; transform: translateY(0); }
+      }
+      .animate-fade-up {
+        animation: fadeUp 0.7s ease-out forwards;
+        opacity: 0;
+      }
+
+      /* Gentle float */
+      @keyframes gentleFloat {
+        0%, 100% { transform: translateY(0); }
+        50%      { transform: translateY(-6px); }
+      }
+      .animate-float { animation: gentleFloat 4s ease-in-out infinite; }
+
+      /* Warm glow on focus */
+      input:focus, select:focus, textarea:focus {
+        box-shadow: 0 0 0 3px rgba(90, 138, 60, 0.15), 0 0 16px rgba(90, 138, 60, 0.08);
+        border-color: #5A8A3C !important;
+      }
+
+      /* Button transitions */
+      button, a { transition: all 0.25s ease; }
+
+      /* Background blob */
+      .bg-blob {
+        position: fixed;
+        border-radius: 50%;
+        pointer-events: none;
+        z-index: 0;
+        filter: blur(120px);
+        opacity: 0.12;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Subtle background blobs for organic depth -->
+    <div class="bg-blob" style="width:500px;height:500px;background:#C8DDB8;top:-100px;right:-100px;"></div>
+    <div class="bg-blob" style="width:400px;height:400px;background:#EFE8D6;bottom:10%;left:-80px;"></div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
